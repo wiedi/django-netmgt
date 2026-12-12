@@ -4,6 +4,7 @@ djangorestframework==3.15.2
 drf-spectacular==0.27.2
 factory-boy==3.3.1
 IPy==1.01
+idna==3.22
 isort==6.0.1
 pytest-django==4.9.0
 pytest-socket==0.7.0

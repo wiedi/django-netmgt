@@ -1,3 +1,6 @@
+import re
+
+import idna
 import IPy
 from django import forms
 from django.core.validators import validate_integer
@@ -6,20 +9,40 @@ from django.utils.translation import gettext_lazy as _
 
 from .models import TemplateRecord, Zone, ZoneRecord
 
+LABEL_PATTERN = re.compile(r"^(?!-)[A-Z0-9_-]+(?<!-)$", re.IGNORECASE)
+
+
+def get_and_check_punicode(name):
+	name = smart_text(name)
+
+	if ".." in name or name.startswith("."):
+		raise forms.ValidationError(_("Empty labels are not allowed."))
+
+	try:
+		return ".".join(
+			label if label.isascii() else idna.encode(label, uts46=True).decode("ascii")
+			for label in name.split(".")
+		)
+	except idna.IDNAError as e:
+		raise forms.ValidationError(str(e))
+
+
+def validate_labels(hostname, allow_wildcard):
+	for i, label in enumerate(hostname.split(".")):
+		if len(label) > 63:
+			raise forms.ValidationError(
+				_("The label '%(label)s' is too long (maximum is 63 characters).")
+				% {"label": label}
+			)
+		if allow_wildcard and i == 0 and label == "*":
+			continue
+		if not LABEL_PATTERN.match(label):
+			raise forms.ValidationError(
+				_("Unallowed characters in label '%(label)s'.") % {"label": label}
+			)
+
 
 def full_domain_validator(hostname):
-	import re
-
-	"""
-	http://stackoverflow.com/a/17822192
-	Fully validates a domain name as compilant with the standard rules:
-		- Composed of series of labels concatenated with dots, as are all domain names.
-		- Each label must be between 1 and 63 characters long.
-		- The entire hostname (including the delimiting dots) has a maximum of 255 characters.
-		- Only characters 'a' through 'z' (in a case-insensitive manner), the digits '0' through '9'.
-		- Labels can't start or end with a hyphen.
-	"""
-	HOSTNAME_LABEL_PATTERN = re.compile("(?!-)[A-Z0-9-]+(?<!-)$", re.IGNORECASE)
 	hostname = smart_text(hostname)
 	if not hostname:
 		return
@@ -27,18 +50,17 @@ def full_domain_validator(hostname):
 		raise forms.ValidationError(
 			_("The domain name cannot be composed of more than 255 characters.")
 		)
-	if hostname[-1:] == ".":
-		hostname = hostname[:-1]  # strip exactly one dot from the right, if present
-	for label in hostname.split("."):
-		if len(label) > 63:
-			raise forms.ValidationError(
-				_("The label '%(label)s' is too long (maximum is 63 characters).")
-				% {"label": label}
-			)
-		if not HOSTNAME_LABEL_PATTERN.match(label):
-			raise forms.ValidationError(
-				_("Unallowed characters in label '%(label)s'.") % {"label": label}
-			)
+	if hostname.endswith("."):
+		hostname = hostname[:-1]
+	validate_labels(hostname, allow_wildcard=False)
+
+
+def record_name_validator(name):
+	if not name:
+		return
+	if name.endswith("."):
+		raise forms.ValidationError(_("Record name must be relative"))
+	validate_labels(name, allow_wildcard=True)
 
 
 def ip_version_validator(value, version, message):
@@ -52,7 +74,8 @@ def ip_version_validator(value, version, message):
 
 class ZoneAdminForm(forms.ModelForm):
 	def clean_name(self):
-		name = self.cleaned_data["name"].encode("idna").decode("utf-8")
+		name = self.cleaned_data.get("name", "").strip()
+		name = get_and_check_punicode(name)
 		full_domain_validator(name)
 		if name[-1] == ".":
 			raise forms.ValidationError("Zone name can't end with '.'")
@@ -64,6 +87,14 @@ class ZoneAdminForm(forms.ModelForm):
 
 
 class RecordForm(forms.ModelForm):
+	def clean_name(self):
+		name = self.cleaned_data.get("name", "").strip()
+		if not name:
+			return ""
+		name = get_and_check_punicode(name)
+		record_name_validator(name)
+		return name
+
 	def clean_value(self):
 		rtype = self.cleaned_data.get("type", None)
 		value = self.cleaned_data.get("value", None)
@@ -77,7 +108,11 @@ class RecordForm(forms.ModelForm):
 				raise forms.ValidationError("Need priority and FQDN for MX record")
 			prio, fqdn = values
 			validate_integer(prio)
-			full_domain_validator(fqdn)
+			if fqdn != ".":
+				full_domain_validator(fqdn)
+		elif rtype in ("CNAME", "NS", "PTR"):
+			full_domain_validator(value)
+
 		return value
 
 
