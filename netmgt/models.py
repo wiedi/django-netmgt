@@ -141,6 +141,7 @@ class Address(models.Model):
 	ip = models.GenericIPAddressField()
 	prefix_len = models.IntegerField(verbose_name="Prefix Length")
 	name = models.CharField(max_length=default_length)
+	ttl = models.IntegerField(null=True, blank=True, verbose_name="TTL")
 	zone = models.ForeignKey(Zone, on_delete=models.CASCADE, related_name="addresses")
 	reverse_zone = models.CharField(max_length=default_length)
 

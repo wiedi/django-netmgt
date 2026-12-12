@@ -40,7 +40,8 @@ def generate_zone(zone, serial=0):
 	out += "; devices\n"
 	for address in zone.addresses.all():
 		record_type = "A" if IPy.IP(address.ip).version() == 4 else "AAAA"
-		out += f"{address.name}.{zone} IN {record_type} {address.ip}\n"
+		ttl = f" {address.ttl}" if address.ttl else ""
+		out += f"{address.name}.{zone}{ttl} IN {record_type} {address.ip}\n"
 
 	for template in zone.templates.all():
 		out += f"; template: {template}\n"
@@ -66,11 +67,12 @@ def generate_reverse_zone(reverse_zone, serial=0):
 		.order_by("ip")
 	):
 		a = IPy.IP(address.ip)
+		ttl = f" {address.ttl}" if address.ttl else ""
 		if address.prefix_len > 24 and address.prefix_len < 32 and a.version() == 4:
 			label = a.reverseName().split(".")[0]
-			out += f"{label}.{reverse_zone} IN PTR {address.name}.{address.zone}\n"
+			out += f"{label}.{reverse_zone}{ttl} IN PTR {address.name}.{address.zone}\n"
 		else:
-			out += f"{a.reverseName()} IN PTR {address.name}.{address.zone}\n"
+			out += f"{a.reverseName()}{ttl} IN PTR {address.name}.{address.zone}\n"
 
 	return out
 

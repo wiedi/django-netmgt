@@ -86,6 +86,10 @@ def test_export_acme_text(client):
 	addr.zone.acme_challange = "acme_challange_42"
 	addr.zone.save()
 
+	AddressFactory(
+		ip="192.168.15.8", prefix_len=25, ttl=500, name="with-ttl", zone=addr.zone
+	)
+
 	url = reverse("export_text")
 
 	# generate cached zone
@@ -105,6 +109,7 @@ def test_export_acme_text(client):
 		"        86400      IN      NS      ns3.example.com.",
 		"; devices",
 		f"{addr.name}.{addr.zone} IN A 192.168.15.7",
+		f"with-ttl.{addr.zone} 500 IN A 192.168.15.8",
 		"; records",
 		"; acme",
 		f"_acme-challenge.{addr.zone} IN TXT acme_challange_42",
@@ -118,4 +123,5 @@ def test_export_acme_text(client):
 		"        86400      IN      NS      ns3.example.com.",
 		"; devices",
 		f"7.0-127.15.168.192.in-addr.arpa. IN PTR {addr.name}.{addr.zone}",
+		f"8.0-127.15.168.192.in-addr.arpa. 500 IN PTR with-ttl.{addr.zone}",
 	]
